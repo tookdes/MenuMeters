@@ -35,7 +35,6 @@
 // Menu generation
 - (void)updateMenuContent;
 - (void)updateProcessMenuItems;
-- (void)processRefreshFired;
 - (void)processDataArrived:(NSNotification *)notification;
 - (void)toggleMemoryTextUnit:(id)sender;
 - (NSString *)memoryDisplayStringForMB:(double)megabytes;
@@ -903,17 +902,8 @@
 - (void)menuWillOpen:(NSMenu *)menu {
 	[super menuWillOpen:menu];
 
-	[processRefreshTimer invalidate];
-	processRefreshTimer = nil;
-
 	if ([ourPrefs memMaxProcessCount] > 0) {
 		[memTopProcesses startUpdateProcessList];
-		processRefreshTimer = [NSTimer timerWithTimeInterval:2.0
-													 target:self
-												   selector:@selector(processRefreshFired)
-												   userInfo:nil
-													repeats:YES];
-		[[NSRunLoop mainRunLoop] addTimer:processRefreshTimer forMode:NSRunLoopCommonModes];
 		[self updateProcessMenuItems];
 	} else {
 		[memTopProcesses stopUpdateProcessList];
@@ -923,14 +913,7 @@
 
 - (void)menuDidClose:(NSMenu *)menu {
 	[memTopProcesses stopUpdateProcessList];
-	[processRefreshTimer invalidate];
-	processRefreshTimer = nil;
 	[super menuDidClose:menu];
-}
-
-- (void)processRefreshFired {
-	[self updateProcessMenuItems];
-	LiveUpdateMenu(extraMenu);
 }
 
 - (void)processDataArrived:(NSNotification *)notification {
