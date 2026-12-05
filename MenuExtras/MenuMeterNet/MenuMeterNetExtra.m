@@ -38,6 +38,7 @@
 
 // Timer callbacks
 - (void)updateMenuWhenDown;
+- (void)processDataArrived:(NSNotification *)notification;
 
 // Menu actions
 - (void)openNetworkUtil:(id)sender;
@@ -156,6 +157,10 @@
 	netHistoryIntervals = [NSMutableArray array];
 	// Top network processes reader (ported from leeliu/MenuMeters v2.2.0, GPL-2.0)
 	netTopProcesses = [[MenuMeterNetTopProcesses alloc] init];
+	[[NSNotificationCenter defaultCenter] addObserver:self
+	                                         selector:@selector(processDataArrived:)
+	                                             name:kNetTopProcessesUpdatedNotification
+	                                           object:netTopProcesses];
 	if (!(netConfig && netStats && netHistoryData && netTopProcesses)) {
 		NSLog(@"MenuMeterNet unable to load data gatherers/controllers. Abort.");
 		return nil;
@@ -198,7 +203,10 @@
 
 } // initWithBundle
 
- // dealloc
+- (void)dealloc {
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	[netTopProcesses stopUpdateProcessList];
+}
 
 ///////////////////////////////////////////////////////////////
 //
@@ -725,6 +733,12 @@
 - (void)menuDidClose:(NSMenu *)menu {
 	[netTopProcesses stopUpdateProcessList];
 	[super menuDidClose:menu];
+}
+
+- (void)processDataArrived:(NSNotification *)notification {
+	if (self.isMenuVisible) {
+		[self updateMenuWhenDown];
+	}
 }
 
 ///////////////////////////////////////////////////////////////
