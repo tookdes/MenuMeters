@@ -40,6 +40,7 @@
 - (void)clearCaches;
 - (NSDictionary *)sysconfigValueForKey:(NSString *)key;
 - (NSNumber *)speedForInterfaceName:(NSString *)bsdInterface;
+- (NSString *)runTaskAtPath:(NSString *)path arguments:(NSArray<NSString *> *)arguments;
 @end
 
 ///////////////////////////////////////////////////////////////
@@ -613,44 +614,30 @@ static void scChangeCallback(SCDynamicStoreRef store, CFArrayRef changedKeys, vo
 //
 ///////////////////////////////////////////////////////////////
 
-// taken from https://stackoverflow.com/a/12310154/239243
-- (NSString *)runCommand:(NSString *)commandToRun
+- (NSString *)runTaskAtPath:(NSString *)path arguments:(NSArray<NSString *> *)arguments
 {
     NSTask *task = [[NSTask alloc] init];
-    [task setLaunchPath:@"/bin/sh"];
-
-    NSArray *arguments = [NSArray arrayWithObjects:
-                          @"-c" ,
-                          [NSString stringWithFormat:@"%@", commandToRun],
-                          nil];
-//    NSLog(@"run command:%@", commandToRun);
-    [task setArguments:arguments];
+    task.launchPath = path;
+    task.arguments = arguments;
 
     NSPipe *pipe = [NSPipe pipe];
-    [task setStandardOutput:pipe];
-    [task setStandardError:pipe];
+    task.standardOutput = pipe;
+    task.standardError = [NSFileHandle fileHandleWithNullDevice];
 
-    NSFileHandle *file = [pipe fileHandleForReading];
-    
-    [task launch];
+    @try {
+        [task launch];
+    } @catch (NSException *exception) {
+        NSLog(@"MenuMeterNetConfig unable to launch %@: %@", path, exception);
+        return nil;
+    }
 
-    NSData *data = [file readDataToEndOfFile];
-    [file closeFile];
-
-    NSString *output = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-    return output;
+    NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
+    [task waitUntilExit];
+    if (task.terminationStatus != 0) return nil;
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
 - (NSNumber *)speedForInterfaceName:(NSString*)bsdInterface{
-	{
-		NSDictionary* airportDict=[self sysconfigValueForKey:[NSString stringWithFormat:@"Setup:/Network/Interface/%@/AirPort",bsdInterface]];
-		if(airportDict){
-			NSNumber* x = [self speedForAirport];
-			if([x doubleValue] > 0){
-				return x;
-			}
-		}
-	}
 	{
 		NSNumber* x=[self speedForInterfaceNameViaIOKit:bsdInterface];
 		if([x doubleValue] > 0){
@@ -665,30 +652,27 @@ static void scChangeCallback(SCDynamicStoreRef store, CFArrayRef changedKeys, vo
 	}
 	return [NSNumber numberWithLong:kInterfaceDefaultSpeed];
 }
-- (NSNumber*)speedForAirport
-{
-    NSString*line=[self runCommand:@"/System/Library/PrivateFrameworks/Apple80211.framework/Versions/A/Resources/airport -I | grep maxRate"];
-    NSRange r=[line rangeOfString:@":"];
-    if(r.location==NSNotFound){
-        return nil;
-	}
-	line=[line substringFromIndex:r.location+1];
-	double speed = [line doubleValue] * 1000 * 1000;
-	return speed > 0 ? [NSNumber numberWithDouble:speed] : nil;
-}
+
 - (NSNumber *)speedForInterfaceNameViaIfConfig:(NSString *)bsdInterface {
 
-	if (!bsdInterface) return nil;
-    /* The old way to get the speed via IOKit no longer reliably works, most probably due to the slow move to DriverKit.
-     The link speed as reported by NetworkUtility.app can also be obtained by ifconfig, whose source code is available at
-     https://opensource.apple.com/source/network_cmds/network_cmds-596/ifconfig.tproj/
-    e.g. for Catalina. Unfortunately the ioctl used there is not exposed in the standard development headers, although you can presumably use it by copying the content of the private headers.
-     Here instead I just directly call ifconfig.
-     */
-	NSString*line=[self runCommand:[NSString stringWithFormat:@"ifconfig -v %@ | egrep 'link rate|uplink'",bsdInterface]];
-	if([line containsString:@"does not"]){
-		return nil;
-	}
+	if (!bsdInterface.length) return nil;
+
+    // Pass the interface as a real argv element instead of interpolating it
+    // through /bin/sh. This also avoids the removed airport utility and egrep.
+	NSString *output = [self runTaskAtPath:@"/sbin/ifconfig"
+	                             arguments:@[@"-v", bsdInterface]];
+	if (!output.length) return nil;
+
+    NSString *line = nil;
+    for (NSString *candidate in [output componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]]) {
+        NSString *lower = candidate.lowercaseString;
+        if ([lower containsString:@"link rate"] || [lower containsString:@"uplink"]) {
+            line = candidate;
+            break;
+        }
+    }
+    if (!line.length) return nil;
+
 	NSRange r=[line rangeOfString:@"/"];
 	if(r.location==NSNotFound){
 		r=[line rangeOfString:@": "];
