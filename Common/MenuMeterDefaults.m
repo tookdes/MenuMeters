@@ -78,7 +78,10 @@
         if([plist isKindOfClass:[NSDictionary class]]){
             NSDictionary *dict = plist;
             NSData*defaultData=[NSData dataWithContentsOfFile:[[NSBundle mainBundle] pathForResource:kMenuMeterDefaultsDomain ofType:@"plist"]];
-            id defaultPlist=[NSPropertyListSerialization propertyListWithData:defaultData options:NSPropertyListImmutable format:nil error:nil];
+            id defaultPlist = nil;
+            if (defaultData) {
+                defaultPlist=[NSPropertyListSerialization propertyListWithData:defaultData options:NSPropertyListImmutable format:nil error:nil];
+            }
             NSDictionary *defaultDict=[defaultPlist isKindOfClass:[NSDictionary class]] ? defaultPlist : @{};
             for(id key in [dict allKeys]){
                 if (![key isKindOfClass:[NSString class]]) continue;
@@ -845,11 +848,19 @@
 
     id data = [[NSUserDefaults standardUserDefaults] objectForKey:prefName];
     if([data isKindOfClass:[NSData class]]){
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 101300
+        if (@available(macOS 10.13, *)) {
+            NSError *error = nil;
+            NSColor *color = [NSKeyedUnarchiver unarchivedObjectOfClass:[NSColor class]
+                                                               fromData:data
+                                                                  error:&error];
+            if (color) return color;
+        }
+#endif
+        // One-way compatibility for preferences written by older MenuMeters.
         @try {
-            NSColor*color=[NSUnarchiver unarchiveObjectWithData:data];
-            if([color isKindOfClass:[NSColor class]]){
-                return color;
-            }
+            NSColor *legacyColor = [NSUnarchiver unarchiveObjectWithData:data];
+            if ([legacyColor isKindOfClass:[NSColor class]]) return legacyColor;
         } @catch (NSException *exception) {
         }
 	}
@@ -858,7 +869,17 @@
 
 - (void)saveColorPref:(NSString *)prefName value:(NSColor *)value {
 	if (value) {
-        [[NSUserDefaults standardUserDefaults] setObject:[NSArchiver archivedDataWithRootObject:value] forKey:prefName];
+        NSData *data = nil;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 101300
+        if (@available(macOS 10.13, *)) {
+            NSError *error = nil;
+            data = [NSKeyedArchiver archivedDataWithRootObject:value
+                                        requiringSecureCoding:YES
+                                                        error:&error];
+        }
+#endif
+        if (!data) data = [NSArchiver archivedDataWithRootObject:value];
+        [[NSUserDefaults standardUserDefaults] setObject:data forKey:prefName];
 	}
 } // _saveColorPref
 
