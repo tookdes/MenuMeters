@@ -57,7 +57,6 @@
 	// Additive only: existing VM/swap sections above are preserved.
 	MenuMeterMemTopProcesses			*memTopProcesses;
 	NSMutableArray					*memProcessMenuItems;
-	NSTimer							*processRefreshTimer;
 	// History data
 	NSMutableArray					*memHistory;
 	NSDictionary					*currentSwapStats;
