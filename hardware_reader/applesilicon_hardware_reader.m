@@ -53,6 +53,8 @@ IOHIDFloat IOHIDEventGetFloatValue(IOHIDEventRef event, int32_t field);
 
 static dispatch_once_t once=0;
 static IOHIDEventSystemClientRef eventSystem;
+static dispatch_once_t temperatureServicesOnce=0;
+static NSDictionary<NSString *, id> *temperatureServices;
 
 static void initEventSystem(void){
     dispatch_once(&once,^{
@@ -60,58 +62,52 @@ static void initEventSystem(void){
     });
 }
 
-NSArray*AppleSiliconTemperatureSensorNames(void)
+static NSDictionary<NSString *, id> *MMTemperatureServices(void)
 {
     initEventSystem();
-    if (!eventSystem) {
-        return @[];
-    }
-    
-    NSDictionary*thermalSensors=@{@"PrimaryUsagePage":@(0xff00),@"PrimaryUsage":@(5)};
-
-   
-    // ... this is the same as using kCFAllocatorDefault or the return value from CFAllocatorGetDefault()
-    IOHIDEventSystemClientSetMatching(eventSystem, (__bridge CFDictionaryRef)thermalSensors);
-    NSArray* matchingsrvs = CFBridgingRelease(IOHIDEventSystemClientCopyServices(eventSystem)); // matchingsrvs = matching services
-
-
-    NSMutableArray*array=[NSMutableArray array];
-    for (NSObject* scx in matchingsrvs) {
-        IOHIDServiceClientRef sc = (__bridge IOHIDServiceClientRef)scx;
-        id name = CFBridgingRelease(IOHIDServiceClientCopyProperty(sc, CFSTR("Product"))); // here we use ...CopyProperty
-        if ([name isKindOfClass:[NSString class]]) {
-            [array addObject:name];
+    dispatch_once(&temperatureServicesOnce, ^{
+        if (!eventSystem) {
+            temperatureServices = @{};
+            return;
         }
-    }
-    
-    
-    return array;
-    
+
+        NSDictionary *thermalSensors = @{@"PrimaryUsagePage": @(0xff00), @"PrimaryUsage": @(5)};
+        IOHIDEventSystemClientSetMatching(eventSystem, (__bridge CFDictionaryRef)thermalSensors);
+        NSArray *matchingServices = CFBridgingRelease(IOHIDEventSystemClientCopyServices(eventSystem));
+
+        NSMutableDictionary *byName = [NSMutableDictionary dictionary];
+        for (id serviceObject in matchingServices) {
+            IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)serviceObject;
+            id name = CFBridgingRelease(IOHIDServiceClientCopyProperty(service, CFSTR("Product")));
+            if ([name isKindOfClass:[NSString class]] && !byName[name]) {
+                // Retaining the bridged CF object in the NSDictionary keeps the
+                // service alive after the copied services array is released.
+                byName[name] = serviceObject;
+            }
+        }
+        temperatureServices = [byName copy];
+    });
+    return temperatureServices ?: @{};
+}
+
+NSArray*AppleSiliconTemperatureSensorNames(void)
+{
+    return [MMTemperatureServices().allKeys copy];
 }
 
 float AppleSiliconTemperatureForName(NSString *productName) {
-    initEventSystem();
-    if (!eventSystem || !productName) {
+    if (!productName) {
         return -273.15F;
     }
 
-	NSDictionary *thermalSensors = @{@"PrimaryUsagePage": @(0xff00),
-									  @"PrimaryUsage": @(5),
-                                      @"Product":productName};
-	// ... this is the same as using kCFAllocatorDefault or the return value from CFAllocatorGetDefault()
-	IOHIDEventSystemClientSetMatching(eventSystem, (__bridge CFDictionaryRef)thermalSensors);
-    NSArray* matchingsrvs = CFBridgingRelease(IOHIDEventSystemClientCopyServices(eventSystem)); // matchingsrvs = matching services
-    float temp=-273.15F;
-    if(matchingsrvs){
-        if([matchingsrvs count]>0){
-            IOHIDServiceClientRef sc = (__bridge IOHIDServiceClientRef)matchingsrvs[0];
-            IOHIDEventRef event = IOHIDServiceClientCopyEvent(sc, kIOHIDEventTypeTemperature, 0, 0); // here we use ...CopyEvent
-            if (event) {
-                temp = IOHIDEventGetFloatValue(event, IOHIDEventFieldBase(kIOHIDEventTypeTemperature));
-                CFRelease(event);
-            }
-        }
-    }
+    id serviceObject = MMTemperatureServices()[productName];
+    if (!serviceObject) return -273.15F;
 
-	return temp;
+    IOHIDServiceClientRef service = (__bridge IOHIDServiceClientRef)serviceObject;
+    IOHIDEventRef event = IOHIDServiceClientCopyEvent(service, kIOHIDEventTypeTemperature, 0, 0);
+    if (!event) return -273.15F;
+
+    float temp = IOHIDEventGetFloatValue(event, IOHIDEventFieldBase(kIOHIDEventTypeTemperature));
+    CFRelease(event);
+    return temp;
 }
