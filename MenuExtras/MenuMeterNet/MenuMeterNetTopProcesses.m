@@ -22,6 +22,7 @@ NSString* const kNetTopProcessesUpdatedNotification = @"MenuMeterNetTopProcesses
     NSMutableData *buffer;
     NSMutableArray *tempArray;
     BOOL headerHasTime;
+    NSUInteger completedSamples;
 }
 
 - (instancetype)init {
@@ -47,6 +48,7 @@ NSString* const kNetTopProcessesUpdatedNotification = @"MenuMeterNetTopProcesses
     tempArray = nil;
     buffer = [NSMutableData data];
     headerHasTime = NO;
+    completedSamples = 0;
 
     task = [NSTask new];
     task.launchPath = @"/usr/bin/nettop";
@@ -138,7 +140,14 @@ NSString* const kNetTopProcessesUpdatedNotification = @"MenuMeterNetTopProcesses
     if (!trimmed.length) return;
 
     if ([trimmed containsString:@"bytes_in"] && [trimmed containsString:@"bytes_out"]) {
-        [self publishCurrentSample];
+        // nettop -d uses the first logging frame as its cumulative baseline.
+        // Only frames after that are interval deltas suitable for B/s display.
+        if (tempArray) {
+            completedSamples++;
+            if (completedSamples > 1) {
+                [self publishCurrentSample];
+            }
+        }
         tempArray = [NSMutableArray array];
 
         NSArray *header = [trimmed componentsSeparatedByString:@","];
