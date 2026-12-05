@@ -60,7 +60,7 @@ NSString* const kMemTopProcessesUpdatedNotification = @"MenuMeterMemTopProcesses
     task.arguments = @[@"-s", @"2", @"-l", @"0", @"-o", @"mem", @"-stats", @"pid,mem,command", @"-n", [NSString stringWithFormat:@"%d", kMemProcessCountMax]];
     outPipe = [NSPipe pipe];
     task.standardOutput = outPipe;
-    task.standardError = [NSPipe pipe];
+    task.standardError = [NSFileHandle fileHandleWithNullDevice];
     [[outPipe fileHandleForReading] readInBackgroundAndNotifyForModes:@[NSRunLoopCommonModes]];
     @try {
         [task launch];
@@ -76,20 +76,23 @@ NSString* const kMemTopProcessesUpdatedNotification = @"MenuMeterMemTopProcesses
     int bufferSize = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
     if (bufferSize <= 0) return;
 
-    pid_t *pids = calloc(bufferSize, sizeof(pid_t));
+    pid_t *pids = malloc((size_t)bufferSize);
     if (!pids) return;
-    int bytesFilled = proc_listpids(PROC_ALL_PIDS, 0, pids, bufferSize * sizeof(pid_t));
-    int count = bytesFilled / sizeof(pid_t);
+    int bytesFilled = proc_listpids(PROC_ALL_PIDS, 0, pids, bufferSize);
+    if (bytesFilled <= 0) {
+        free(pids);
+        return;
+    }
+    int count = bytesFilled / (int)sizeof(pid_t);
 
     NSMutableArray *list = [NSMutableArray array];
     for (int i = 0; i < count; i++) {
         if (pids[i] == 0) continue;
 
-        struct proc_taskinfo taskInfo;
-        int size = proc_pidinfo(pids[i], PROC_PIDTASKINFO, 0, &taskInfo, sizeof(taskInfo));
-        if (size != (int)sizeof(taskInfo)) continue;
+        rusage_info_v4 usage = {};
+        if (proc_pid_rusage(pids[i], RUSAGE_INFO_V4, (rusage_info_t *)&usage) != 0) continue;
 
-        uint64_t memBytes = taskInfo.pti_resident_size;
+        uint64_t memBytes = usage.ri_phys_footprint;
         if (memBytes < 1024 * 1024) continue; // Skip < 1MB
 
         NSString *name = nil;
@@ -264,6 +267,9 @@ NSString* const kMemTopProcessesUpdatedNotification = @"MenuMeterMemTopProcesses
         clean = [clean substringToIndex:clean.length - 1];
     } else if (last == 'G' || last == 'g') {
         multiplier = 1073741824.0;
+        clean = [clean substringToIndex:clean.length - 1];
+    } else if (last == 'T' || last == 't') {
+        multiplier = 1099511627776.0;
         clean = [clean substringToIndex:clean.length - 1];
     } else if (last == 'B' || last == 'b') {
         multiplier = 1.0;
