@@ -1,3 +1,4 @@
+#import <Foundation/Foundation.h>
 #include <stdio.h>
 #include "smc_reader.h"
 
