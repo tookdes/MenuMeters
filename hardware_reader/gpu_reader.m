@@ -10,11 +10,12 @@
 #import "gpu_reader.h"
 #import <IOKit/IOKitLib.h>
 
-// kIOMainPortDefault was introduced in the macOS 12 SDK as the replacement
-// for the (now deprecated) kIOMasterPortDefault. Fall back to the old name
-// when building against older SDKs so we compile everywhere.
-#ifndef kIOMainPortDefault
-#define kIOMainPortDefault kIOMasterPortDefault
+// kIOMainPortDefault is a symbol, not a preprocessor macro. Select it by SDK
+// version so modern builds do not silently fall back to the deprecated port.
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 120000
+#define MM_IOKIT_MAIN_PORT kIOMainPortDefault
+#else
+#define MM_IOKIT_MAIN_PORT kIOMasterPortDefault
 #endif
 
 GPUStats GPUReadStats(void) {
@@ -26,7 +27,7 @@ GPUStats GPUReadStats(void) {
     }
 
     io_iterator_t iterator = IO_OBJECT_NULL;
-    if (IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) != KERN_SUCCESS) {
+    if (IOServiceGetMatchingServices(MM_IOKIT_MAIN_PORT, matching, &iterator) != KERN_SUCCESS) {
         return stats;
     }
 
@@ -43,6 +44,7 @@ GPUStats GPUReadStats(void) {
                 if (usage > stats.utilization) {
                     stats.utilization = usage;
                     NSNumber *inUse = perf[@"In use system memory"];
+                    if (!inUse) inUse = perf[@"vramUsedBytes"];
                     stats.inUseMemoryBytes = inUse ? inUse.unsignedLongLongValue : 0;
                 }
             }
