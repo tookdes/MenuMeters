@@ -89,8 +89,8 @@ NSString* const kMemTopProcessesUpdatedNotification = @"MenuMeterMemTopProcesses
     for (int i = 0; i < count; i++) {
         if (pids[i] == 0) continue;
 
-        rusage_info_v4 usage = {};
-        if (proc_pid_rusage(pids[i], RUSAGE_INFO_V4, (rusage_info_t *)&usage) != 0) continue;
+        rusage_info_v2 usage = {};
+        if (proc_pid_rusage(pids[i], RUSAGE_INFO_V2, (rusage_info_t *)&usage) != 0) continue;
 
         uint64_t memBytes = usage.ri_phys_footprint;
         if (memBytes < 1024 * 1024) continue; // Skip < 1MB
