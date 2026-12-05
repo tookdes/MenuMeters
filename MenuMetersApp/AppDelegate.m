@@ -79,7 +79,11 @@
 
 
 - (void)applicationWillTerminate:(NSNotification *)aNotification {
-    // Insert code here to tear down your application
+    // Menu extras are retained by the app delegate, so their dealloc methods are
+    // not a reliable shutdown hook. Explicitly stop process samplers before exit.
+    [cpuExtra menuDidClose:nil];
+    [memExtra menuDidClose:nil];
+    [netExtra menuDidClose:nil];
 }
 
 
