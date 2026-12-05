@@ -349,28 +349,21 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
 - (void)timerFired:(NSTimer *)timer {
     int mode = [ourPrefs diskDisplayMode];
 
-    // Throughput sampling mutates the previous-byte/time baseline, so it must
-    // happen exactly once per timer tick. Drawing and menu construction only
-    // consume this cached snapshot.
-    if (mode & kDiskDisplayThroughput) {
-        cachedSpeedSamples = [diskIOMonitor diskSpeedSamples];
-    }
+    // diskSpeedSamples mutates the previous-byte/time baseline, so sample
+    // exactly once per timer tick for every display mode. Drawing and menu
+    // construction consume the same cached snapshot.
+    cachedSpeedSamples = [diskIOMonitor diskSpeedSamples];
 
     if (mode & kDiskDisplayArrows) {
-        DiskIOActivityType activity = kDiskActivityIdle;
-        if (mode & kDiskDisplayThroughput) {
-            BOOL read = NO, write = NO;
-            for (MenuMeterDiskIOSample *sample in cachedSpeedSamples) {
-                read |= sample.readBytesPerSec > 0.0;
-                write |= sample.writeBytesPerSec > 0.0;
-            }
-            if (read && write) activity = kDiskActivityReadWrite;
-            else if (read) activity = kDiskActivityRead;
-            else if (write) activity = kDiskActivityWrite;
-        } else {
-            activity = [diskIOMonitor diskIOActivity];
+        BOOL read = NO, write = NO;
+        for (MenuMeterDiskIOSample *sample in cachedSpeedSamples) {
+            read |= sample.readBytesPerSec > 0.0;
+            write |= sample.writeBytesPerSec > 0.0;
         }
-        displayedActivity = activity;
+        if (read && write) displayedActivity = kDiskActivityReadWrite;
+        else if (read) displayedActivity = kDiskActivityRead;
+        else if (write) displayedActivity = kDiskActivityWrite;
+        else displayedActivity = kDiskActivityIdle;
     }
 
     [self updateMenuWidth];
@@ -380,7 +373,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
 - (NSString *)statusItemImageSignature {
     int mode = [ourPrefs diskDisplayMode];
     if (!(mode & kDiskDisplayThroughput)) {
-        return [NSString stringWithFormat:@"%d:%ld", mode, (long)displayedActivity];
+        return [NSString stringWithFormat:@"%d:%ld:%d", mode, (long)displayedActivity, self.isDark];
     }
 
     NSArray *selectedDisks = [ourPrefs diskSelectedPhysicalDisks];
@@ -396,8 +389,8 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
             totalWrite += sample.writeBytesPerSec;
         }
     }
-    return [NSString stringWithFormat:@"%d:%ld:%.0f:%.0f",
-            mode, (long)displayedActivity, totalRead, totalWrite];
+    return [NSString stringWithFormat:@"%d:%ld:%.0f:%.0f:%d",
+            mode, (long)displayedActivity, totalRead, totalWrite, self.isDark];
 }
 
 ///////////////////////////////////////////////////////////////
@@ -445,6 +438,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
 
 - (void)setupColor:(NSNotification *)notification {
     fgMenuThemeColor = self.menuBarTextColor;
+    [self invalidateStatusItemImageSignature];
 }
 
 - (void)configFromPrefs:(NSNotification *)notification {
@@ -545,6 +539,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
         }
     }
 
+    [self invalidateStatusItemImageSignature];
     [self updateMenuWidth];
     [self updateStatusItemImage];
 }
