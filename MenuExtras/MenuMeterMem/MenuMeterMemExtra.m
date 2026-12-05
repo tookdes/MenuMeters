@@ -249,7 +249,10 @@
 
 } // initWithBundle
 
- // dealloc
+- (void)dealloc {
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	[memTopProcesses stopUpdateProcessList];
+}
 
 ///////////////////////////////////////////////////////////////
 //
