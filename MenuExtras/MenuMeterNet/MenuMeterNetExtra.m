@@ -701,8 +701,8 @@
 	[[extraMenu addItemWithTitle:[localizedStrings objectForKey:kOpenNetworkPrefsTitle]
 						  action:@selector(openNetworkPrefs:)
 				   keyEquivalent:@""] setTarget:self];
-	// Open Internet Connect if PPP
-	if (pppPresent) {
+	// Open Internet Connect only on legacy systems where the app still exists.
+	if (pppPresent && [[NSWorkspace sharedWorkspace] fullPathForApplication:@"Internet Connect.app"]) {
 		[[extraMenu addItemWithTitle:[localizedStrings objectForKey:kOpenInternetConnectTitle]
 							  action:@selector(openInternetConnect:)
 					   keyEquivalent:@""] setTarget:self];
@@ -1354,8 +1354,14 @@
 
 - (void)openNetworkPrefs:(id)sender {
 
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 130000
+	if (@available(macOS 13.0, *)) {
+		NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.Network-Settings.extension"];
+		if (url && [[NSWorkspace sharedWorkspace] openURL:url]) return;
+	}
+#endif
 	if (![[NSWorkspace sharedWorkspace] openFile:@"/System/Library/PreferencePanes/Network.prefPane"]) {
-		NSLog(@"MenuMeterNet unable to launch the Network Preferences.");
+		NSLog(@"MenuMeterNet unable to launch Network settings.");
 	}
 
 } // openNetworkPrefs
