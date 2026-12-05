@@ -255,13 +255,11 @@ static host_statistics64_Ptr host_statistics64_Impl = NULL;
 	uint64_t fileBacked = (uint64_t)vmStats64.external_page_count * vm_page_size;
 	uint64_t anonymous = (uint64_t)vmStats64.internal_page_count * vm_page_size;
 
-	// Align with Activity Monitor / MacOS-TSKMGR:
-	// app ≈ anonymous − purgeable; used ≈ app + wired + compressed;
-	// free display ≈ free + speculative + file-backed + purgeable (reclaimable cache).
-	uint64_t appMemory = (anonymous > purgeable) ? (anonymous - purgeable) : anonymous;
+	// host_statistics64 free_count already includes speculative pages.
+	uint64_t appMemory = (anonymous > purgeable) ? (anonymous - purgeable) : 0;
 	uint64_t cached = fileBacked + purgeable;
 	uint64_t usedAM = appMemory + wired + compressed;
-	uint64_t freeAM = free + speculative + cached;
+	uint64_t freeAM = free + cached;
 
 	// Prefer physical memory for total (stable). Fall back to sum of buckets.
 	uint64_t physical = 0;

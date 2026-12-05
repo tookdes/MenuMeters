@@ -238,6 +238,9 @@
 }
 -(void)removeStatusItem
 {
+    // Give subclasses one cleanup hook even when a meter is disabled from
+    // preferences rather than closed through its menu.
+    [self menuDidClose:statusItem.menu];
     [updateTimer invalidate];
     [self removeStatusItemObservers];
     [[NSStatusBar systemStatusBar] removeStatusItem:statusItem];

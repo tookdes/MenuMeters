@@ -322,9 +322,11 @@ static double MMParseHistogramBucketGBs(const char *stateName)
     size_t len = strlen(buf);
     if (len < 5 || strcmp(buf + len - 4, "GB/S") != 0) return -1.0;
     buf[len - 4] = 0;
-    while (len > 0 && buf[strlen(buf) - 1] == ' ') {
-        buf[strlen(buf) - 1] = 0;
+    size_t curLen = strlen(buf);
+    while (curLen > 0 && (buf[curLen - 1] == ' ' || buf[curLen - 1] == '\t')) {
+        buf[--curLen] = 0;
     }
+    if (curLen == 0) return -1.0;
     char *end = NULL;
     double v = strtod(buf, &end);
     if (end == buf) return -1.0;
@@ -388,24 +390,6 @@ static double MMParseHistogramBucketGBs(const char *stateName)
             CFDataRef bestData = (CFDataRef)CFDictionaryGetValue(properties, CFSTR("voltage-states9-sram"));
             if (!bestData) {
                 bestData = (CFDataRef)CFDictionaryGetValue(properties, CFSTR("voltage-states9"));
-            }
-
-            if (!bestData) {
-                CFIndex count = CFDictionaryGetCount(properties);
-                const void **keys = calloc((size_t)count, sizeof(void *));
-                const void **values = calloc((size_t)count, sizeof(void *));
-                if (keys && values) {
-                    CFDictionaryGetKeysAndValues(properties, keys, values);
-                    for (CFIndex i = 0; i < count; i++) {
-                        CFStringRef key = (CFStringRef)keys[i];
-                        if (MMIsType(key, CFStringGetTypeID()) && MMStringStartsWith(key, "voltage-states")) {
-                            bestData = (CFDataRef)values[i];
-                            break;
-                        }
-                    }
-                }
-                free(keys);
-                free(values);
             }
 
             if (bestData && CFGetTypeID(bestData) == CFDataGetTypeID()) {

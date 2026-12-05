@@ -87,9 +87,7 @@ uint32_t packageCount;
 	NSNumberFormatter *tempFormatter = [[NSNumberFormatter alloc] init];
 	[tempFormatter setLocalizesFormat:YES];
 	[tempFormatter setFormat:@"0.00"];
-	// Go through an archive/unarchive cycle to work around a bug on pre-10.2.2 systems
-	// see http://cocoa.mamasam.com/COCOADEV/2001/12/2/21029.php
-	twoDigitFloatFormatter = [NSUnarchiver unarchiveObjectWithData:[NSArchiver archivedDataWithRootObject:tempFormatter]];
+	twoDigitFloatFormatter = [tempFormatter copy];
 	if (!twoDigitFloatFormatter) {
 		return nil;
 	}

@@ -80,6 +80,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
     [extraMenu setAutoenablesItems:NO];
 
     throughputFont = [NSFont monospacedDigitSystemFontOfSize:9.5f weight:NSFontWeightRegular];
+    cachedSpeedSamples = [diskIOMonitor diskSpeedSamples];
 
     [self configFromPrefs:nil];
     displayedActivity = kDiskActivityIdle;
@@ -145,7 +146,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
 
     // Get speed samples for selected disks
     NSArray *selectedDisks = [ourPrefs diskSelectedPhysicalDisks];
-    NSArray *allSamples = [diskIOMonitor diskSpeedSamples];
+    NSArray *allSamples = cachedSpeedSamples ?: @[];
 
     double totalRead = 0, totalWrite = 0;
     // If no disks selected, sum all internal ones (or all if none marked internal)
@@ -192,7 +193,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
     }
 
     // Throughput section: show per-disk speed
-    NSArray *allSamples = [diskIOMonitor diskSpeedSamples];
+    NSArray *allSamples = cachedSpeedSamples ?: @[];
     if ([allSamples count]) {
         NSArray *selectedDisks = [ourPrefs diskSelectedPhysicalDisks];
         BOOL foundInternal = NO;
@@ -346,13 +347,50 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
 ///////////////////////////////////////////////////////////////
 
 - (void)timerFired:(NSTimer *)timer {
-    // Legacy arrow activity
-    DiskIOActivityType activity = [diskIOMonitor diskIOActivity];
-    if (activity != displayedActivity) {
-        displayedActivity = activity;
+    int mode = [ourPrefs diskDisplayMode];
+
+    // diskSpeedSamples mutates the previous-byte/time baseline, so sample
+    // exactly once per timer tick for every display mode. Drawing and menu
+    // construction consume the same cached snapshot.
+    cachedSpeedSamples = [diskIOMonitor diskSpeedSamples];
+
+    if (mode & kDiskDisplayArrows) {
+        BOOL read = NO, write = NO;
+        for (MenuMeterDiskIOSample *sample in cachedSpeedSamples) {
+            read |= sample.readBytesPerSec > 0.0;
+            write |= sample.writeBytesPerSec > 0.0;
+        }
+        if (read && write) displayedActivity = kDiskActivityReadWrite;
+        else if (read) displayedActivity = kDiskActivityRead;
+        else if (write) displayedActivity = kDiskActivityWrite;
+        else displayedActivity = kDiskActivityIdle;
     }
+
     [self updateMenuWidth];
     [super timerFired:timer];
+}
+
+- (NSString *)statusItemImageSignature {
+    int mode = [ourPrefs diskDisplayMode];
+    if (!(mode & kDiskDisplayThroughput)) {
+        return [NSString stringWithFormat:@"%d:%ld:%d", mode, (long)displayedActivity, self.isDark];
+    }
+
+    NSArray *selectedDisks = [ourPrefs diskSelectedPhysicalDisks];
+    BOOL foundInternal = NO;
+    for (MenuMeterDiskIOSample *sample in cachedSpeedSamples) {
+        if (sample.isInternal) foundInternal = YES;
+    }
+
+    double totalRead = 0.0, totalWrite = 0.0;
+    for (MenuMeterDiskIOSample *sample in cachedSpeedSamples) {
+        if (MMDiskSampleIsSelected(sample, selectedDisks, foundInternal)) {
+            totalRead += sample.readBytesPerSec;
+            totalWrite += sample.writeBytesPerSec;
+        }
+    }
+    return [NSString stringWithFormat:@"%d:%ld:%.0f:%.0f:%d",
+            mode, (long)displayedActivity, totalRead, totalWrite, self.isDark];
 }
 
 ///////////////////////////////////////////////////////////////
@@ -400,6 +438,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
 
 - (void)setupColor:(NSNotification *)notification {
     fgMenuThemeColor = self.menuBarTextColor;
+    [self invalidateStatusItemImageSignature];
 }
 
 - (void)configFromPrefs:(NSNotification *)notification {
@@ -500,6 +539,7 @@ static BOOL MMDiskSampleIsSelected(MenuMeterDiskIOSample *sample, NSArray *selec
         }
     }
 
+    [self invalidateStatusItemImageSignature];
     [self updateMenuWidth];
     [self updateStatusItemImage];
 }

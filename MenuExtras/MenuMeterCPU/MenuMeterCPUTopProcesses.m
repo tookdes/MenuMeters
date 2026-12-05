@@ -56,7 +56,7 @@ NSString* const kProcessListItemCPUKey           = @"cpuPercent";
     NSArray*processes;
     NSTask*task;
     NSPipe*pipe;
-    NSString*buffer;
+    NSMutableData*buffer;
     int parseState; //0 is before the first PID, COMMAND ... ; 1 is just after it saw PID, ...
     NSMutableArray*tempArray;
 }
@@ -83,17 +83,23 @@ NSString* const kProcessListItemCPUKey           = @"cpuPercent";
     }
     NSData*d=[n userInfo][@"NSFileHandleNotificationDataItem"];
     if([d length]){
-        NSString*s=[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
-        if(!s){
-            [fh readInBackgroundAndNotifyForModes:@[NSRunLoopCommonModes]];
-            return;
+        if (!buffer) buffer = [NSMutableData data];
+        [buffer appendData:d];
+
+        const uint8_t *bytes = buffer.bytes;
+        NSUInteger length = buffer.length;
+        NSUInteger lineStart = 0;
+        for (NSUInteger i = 0; i < length; i++) {
+            if (bytes[i] != '\n') continue;
+            NSUInteger lineLength = i - lineStart;
+            if (lineLength > 0 && bytes[i - 1] == '\r') lineLength--;
+            NSData *lineData = [buffer subdataWithRange:NSMakeRange(lineStart, lineLength)];
+            NSString *line = [[NSString alloc] initWithData:lineData encoding:NSUTF8StringEncoding];
+            if (line) [self dealWithLine:line];
+            lineStart = i + 1;
         }
-        buffer=[buffer  stringByAppendingString:s];
-        while([buffer containsString:@"\n"]){
-            NSUInteger i=[buffer rangeOfString:@"\n"].location;
-            NSString*x=[buffer substringToIndex:i];
-            [self dealWithLine:x];
-            buffer=[buffer substringFromIndex:i+1];
+        if (lineStart > 0) {
+            [buffer replaceBytesInRange:NSMakeRange(0, lineStart) withBytes:NULL length:0];
         }
         [fh readInBackgroundAndNotifyForModes:@[NSRunLoopCommonModes]];
     }
@@ -102,7 +108,7 @@ NSString* const kProcessListItemCPUKey           = @"cpuPercent";
 - (void)startUpdateProcessList {
     [self stopUpdateProcessList];
     parseState=0;
-    buffer=[NSString string];
+    buffer=[NSMutableData data];
     task = [NSTask new];
     task.launchPath = @"/usr/bin/top";
     task.arguments =[[NSString stringWithFormat:@"-s 1 -l 0 -stats pid,cpu,uid,user,command -o cpu -n %@",  @(kCPUrocessCountMax)] componentsSeparatedByString:@" "];

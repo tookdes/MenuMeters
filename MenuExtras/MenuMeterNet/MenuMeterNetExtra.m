@@ -38,6 +38,7 @@
 
 // Timer callbacks
 - (void)updateMenuWhenDown;
+- (void)processDataArrived:(NSNotification *)notification;
 
 // Menu actions
 - (void)openNetworkUtil:(id)sender;
@@ -156,6 +157,10 @@
 	netHistoryIntervals = [NSMutableArray array];
 	// Top network processes reader (ported from leeliu/MenuMeters v2.2.0, GPL-2.0)
 	netTopProcesses = [[MenuMeterNetTopProcesses alloc] init];
+	[[NSNotificationCenter defaultCenter] addObserver:self
+	                                         selector:@selector(processDataArrived:)
+	                                             name:kNetTopProcessesUpdatedNotification
+	                                           object:netTopProcesses];
 	if (!(netConfig && netStats && netHistoryData && netTopProcesses)) {
 		NSLog(@"MenuMeterNet unable to load data gatherers/controllers. Abort.");
 		return nil;
@@ -183,11 +188,11 @@
 	[tempFormat setFormat:@"###0.0"];
 	// Go through an archive/unarchive cycle to work around a bug on pre-10.2.2 systems
 	// see http://cocoa.mamasam.com/COCOADEV/2001/12/2/21029.php
-	bytesFormatter = [NSUnarchiver unarchiveObjectWithData:[NSArchiver archivedDataWithRootObject:tempFormat]];
+	bytesFormatter = [tempFormat copy];
 	tempFormat = [[NSNumberFormatter alloc] init];
 	[tempFormat setLocalizesFormat:YES];
 	[tempFormat setFormat:@"#,##0"];
-	prettyIntFormatter = [NSUnarchiver unarchiveObjectWithData:[NSArchiver archivedDataWithRootObject:tempFormat]];
+	prettyIntFormatter = [tempFormat copy];
 
 	// And configure directly from prefs on first load
 	[self configFromPrefs:nil];
@@ -198,7 +203,10 @@
 
 } // initWithBundle
 
- // dealloc
+- (void)dealloc {
+	[[NSNotificationCenter defaultCenter] removeObserver:self];
+	[netTopProcesses stopUpdateProcessList];
+}
 
 ///////////////////////////////////////////////////////////////
 //
@@ -693,8 +701,8 @@
 	[[extraMenu addItemWithTitle:[localizedStrings objectForKey:kOpenNetworkPrefsTitle]
 						  action:@selector(openNetworkPrefs:)
 				   keyEquivalent:@""] setTarget:self];
-	// Open Internet Connect if PPP
-	if (pppPresent) {
+	// Open Internet Connect only on legacy systems where the app still exists.
+	if (pppPresent && [[NSWorkspace sharedWorkspace] fullPathForApplication:@"Internet Connect.app"]) {
 		[[extraMenu addItemWithTitle:[localizedStrings objectForKey:kOpenInternetConnectTitle]
 							  action:@selector(openInternetConnect:)
 					   keyEquivalent:@""] setTarget:self];
@@ -725,6 +733,12 @@
 - (void)menuDidClose:(NSMenu *)menu {
 	[netTopProcesses stopUpdateProcessList];
 	[super menuDidClose:menu];
+}
+
+- (void)processDataArrived:(NSNotification *)notification {
+	if (self.isMenuVisible) {
+		[self updateMenuWhenDown];
+	}
 }
 
 ///////////////////////////////////////////////////////////////
@@ -1340,8 +1354,14 @@
 
 - (void)openNetworkPrefs:(id)sender {
 
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 130000
+	if (@available(macOS 13.0, *)) {
+		NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.Network-Settings.extension"];
+		if (url && [[NSWorkspace sharedWorkspace] openURL:url]) return;
+	}
+#endif
 	if (![[NSWorkspace sharedWorkspace] openFile:@"/System/Library/PreferencePanes/Network.prefPane"]) {
-		NSLog(@"MenuMeterNet unable to launch the Network Preferences.");
+		NSLog(@"MenuMeterNet unable to launch Network settings.");
 	}
 
 } // openNetworkPrefs
