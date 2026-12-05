@@ -1,10 +1,30 @@
 #include <stdio.h>
 #include "smc_reader.h"
 
-static io_connect_t conn;
+static io_connect_t conn = IO_OBJECT_NULL;
+static NSRecursiveLock *smcLock;
+static NSUInteger smcOpenDepth;
+
+static NSRecursiveLock *MMGetSMCLock(void)
+{
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        smcLock = [[NSRecursiveLock alloc] init];
+        smcLock.name = @"MenuMeters.SMC";
+    });
+    return smcLock;
+}
 
 kern_return_t SMCOpen(void)
 {
+    NSRecursiveLock *lock = MMGetSMCLock();
+    [lock lock];
+
+    if (smcOpenDepth > 0 && conn != IO_OBJECT_NULL) {
+        smcOpenDepth++;
+        return kIOReturnSuccess;
+    }
+
     kern_return_t result;
     io_iterator_t iterator;
     io_object_t   device;
@@ -13,6 +33,7 @@ kern_return_t SMCOpen(void)
     if (result != kIOReturnSuccess)
     {
         printf("Error: IOServiceGetMatchingServices() = %08x\n", result);
+        [lock unlock];
         return result;
     }
 
@@ -21,6 +42,7 @@ kern_return_t SMCOpen(void)
     if (!device)
     {
         printf("Error: no SMC found\n");
+        [lock unlock];
         return kIOReturnNoDevice;
     }
 
@@ -29,15 +51,30 @@ kern_return_t SMCOpen(void)
     if (result != kIOReturnSuccess)
     {
         printf("Error: IOServiceOpen() = %08x\n", result);
+        conn = IO_OBJECT_NULL;
+        [lock unlock];
         return result;
     }
 
+    smcOpenDepth = 1;
     return kIOReturnSuccess;
 }
 
 kern_return_t SMCClose(void)
 {
-    return IOServiceClose(conn);
+    NSRecursiveLock *lock = MMGetSMCLock();
+    if (smcOpenDepth == 0) {
+        return kIOReturnNotOpen;
+    }
+
+    smcOpenDepth--;
+    kern_return_t result = kIOReturnSuccess;
+    if (smcOpenDepth == 0 && conn != IO_OBJECT_NULL) {
+        result = IOServiceClose(conn);
+        conn = IO_OBJECT_NULL;
+    }
+    [lock unlock];
+    return result;
 }
 
 
@@ -199,7 +236,9 @@ NSDictionary* SMCHumanReadableDescriptions(void) {
                         char s[5]={key->key[3],key->key[2],key->key[1],key->key[0],0};
                         NSString*smcKey=[NSString stringWithUTF8String:s];
                         NSString*desc=[NSString stringWithUTF8String:key->description];
-                        dict[smcKey]=desc;
+                        if (smcKey && desc) {
+                            dict[smcKey]=desc;
+                        }
                     }
                 }
 
