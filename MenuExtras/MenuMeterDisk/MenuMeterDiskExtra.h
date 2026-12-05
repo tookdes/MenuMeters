@@ -29,6 +29,7 @@
 	DiskIOActivityType				displayedActivity;
 	// Throughput display
 	NSFont							*throughputFont;
+	NSArray							*cachedSpeedSamples;
 	// Theme support
 	NSColor							*fgMenuThemeColor;
 
